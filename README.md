@@ -212,8 +212,9 @@ The tests use a forward simulator (`xray.synthetic`, wrapped by `tests/conftest.
 integrates m·dv/dt = (P_ICE + P_K)·η/v − drag − rolling at 100 Hz over a scripted profile:
 corner → 2 s ICE only → **12 s at +350 kW** → 6 s ICE only → **3 s at −120 kW** → braking at
 3.5 g. It then samples the result like FastF1: ~3.7 Hz with ±25 % timing jitter, speed rounded
-to 1 km/h, and one duplicated timestamp. Results from `pytest` (52 tests, all passing, coverage
-**87 %** of `src/xray` excluding `data.py` and `plots.py`):
+to 1 km/h, and one duplicated timestamp. Results from `pytest` (73 tests including 17 API tests, all passing; coverage **88 %** of
+`src/xray` excluding `data.py` and `plots.py`, **96 %** of the backend; plus 22 frontend
+Vitest tests):
 
 | Test | Spec | Truth | Estimate | Criterion |
 |---|---|---|---|---|

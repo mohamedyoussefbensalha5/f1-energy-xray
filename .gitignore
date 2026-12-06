@@ -2,6 +2,9 @@
 cache/
 data/raw/
 data/*.db
+
+# Private project documents (not published)
+docs/private/
 *.ff1pkl
 *.sqlite
 

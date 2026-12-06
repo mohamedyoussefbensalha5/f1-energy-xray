@@ -19,7 +19,7 @@ KMH_TO_MS = 1.0 / 3.6
 """Conversion factor km/h -> m/s."""
 
 # ---------------------------------------------------------------------------
-# 2026 power-unit regulations (see feasibility study, table 2)
+# 2026 power-unit regulations (sources in README, section References)
 # ---------------------------------------------------------------------------
 P_MGUK_MAX_KW = 350.0
 """Maximum MGU-K deployment power [kW]."""

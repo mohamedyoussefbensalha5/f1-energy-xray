@@ -2,7 +2,7 @@
 
 TracingInsights (https://github.com/TracingInsights) publishes one Git repository per
 season with per-lap telemetry generated from the official F1 live-timing data with
-FastF1 (dataset licence: Apache-2.0). The study of existing work lists it as the backup
+FastF1 (dataset licence: Apache-2.0). The project's study of existing work lists it as the backup
 source when FastF1 cannot download a session directly (for example when the live-timing
 server requires an F1 account).
 

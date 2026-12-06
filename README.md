@@ -16,8 +16,7 @@ efficiency.
 
 ## Quick start
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/<YOUR-GITHUB-USER>/f1-energy-xray/blob/main/notebooks/01_energy_xray.ipynb)
-<!-- TODO: replace <YOUR-GITHUB-USER> here and in the notebook's first cell -->
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/mohamedyoussefbensalha5/f1-energy-xray/blob/main/notebooks/01_energy_xray.ipynb)
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -97,7 +96,7 @@ Tests: `pytest` (core + API) and `npm test` in `frontend/` (Vitest + Testing Lib
    `F1_USERNAME` / `F1_PASSWORD` in your environment (never commit them).
 2. **TracingInsights archive** ([TracingInsights/2026](https://github.com/TracingInsights/2026),
    dataset licence Apache-2.0) holds per-lap telemetry generated from the same live-timing data
-   with FastF1. It is the backup source named in the study of existing work.
+   with FastF1. It is the backup source identified in the project's study of existing work.
    `xray.tracinginsights` fetches only the requested session with a sparse Git clone into
    `data/raw/` (git-ignored) and applies the same lap filters. Figures credit the source in
    their footer. Its telemetry is FastF1's merged car + position data (~7 Hz, where position
@@ -137,7 +136,7 @@ Tests: `pytest` (core + API) and `npm test` in `frontend/` (Vitest + Testing Lib
    $$P_K \leftarrow \operatorname{clip}(P_K,\,-250,\,+350)\ \text{kW}$$
 
    The lower bound is the 2026 full-throttle harvest ("super clipping") cap of 250 kW. The Part
-   1 prototype used −350 kW; this is the correction planned in the feasibility study (§4.4).
+   1 prototype used −350 kW; this is the correction planned in the project's feasibility study.
    States: `deploy` (P_K > +30 kW), `ice_only` (|P_K| ≤ 30 kW), `harvest_ft` (P_K < −30 kW),
    `brake_part` (not at full throttle, so P_K is unobservable).
 5. **KPIs**. Deployed energy is Σ max(P_K, 0)·dt and full-throttle harvest is Σ max(−P_K, 0)·dt
@@ -235,7 +234,7 @@ Vitest tests):
 | Lap filters (FastF1 and archive) | EX-DAT-04/05 | — | out/deleted/yellow laps excluded; clean-air preference | ✅ |
 | **Known limitation**: harvest before braking | — | 0.36 MJ | **0.48 MJ** (+32 %) | bias pinned and reported ✅ |
 
-These match the prototype results in the feasibility study (Table 5: 350 kW, 4.20 MJ,
+These match the results of the Part 1 prototype notebook (350 kW, 4.20 MJ,
 0.48 vs 0.36 MJ).
 
 ## Limitations
@@ -268,7 +267,7 @@ These match the prototype results in the feasibility study (Table 5: 350 kW, 4.2
 Regulation values (2026 era, defined once in `src/xray/constants.py`): MGU-K 350 kW,
 full-throttle harvest ≤ 250 kW, ΔSoC 4 MJ, ≈ 8.5–9 MJ recoverable per lap, minimum mass 768 kg.
 2014–2025 era: MGU-K 120 kW, 2 MJ MGU-K → ES per lap, ΔSoC 4 MJ, 800 kg. These are as
-summarised in table 2 of the feasibility study (`docs/`), from:
+summarised in the project's feasibility study, from:
 
 1. FIA – 2026 Formula 1 Power Unit Technical Regulations, fia.com
 2. Formula1.com – "2026 Regulations explained: all you need to know about F1's new power units"
@@ -282,8 +281,8 @@ summarised in table 2 of the feasibility study (`docs/`), from:
 10. Dixon G., Steffen T., Stobart R. – "Unified backwards facing and forwards facing simulation of a HEV", SAE 2015-01-1215
 11. FastF1 – github.com/theOehrly/Fast-F1; TracingInsights – github.com/TracingInsights/2026 (Apache-2.0)
 
-Project documents (French): feasibility study, study of existing work, explanatory sheet and the
-Part 1 prototype notebook, all in `docs/`.
+Project documents (French) in `docs/`: explanatory sheet (*fiche explicative*) and the Part 1
+prototype notebook.
 
 ## License
 

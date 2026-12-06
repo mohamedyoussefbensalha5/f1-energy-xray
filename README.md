@@ -150,9 +150,10 @@ to 1 km/h, and one duplicated timestamp. Results from `pytest` (44 tests, all pa
 ## Status
 
 Phase 1 (this repository state): core pipeline, tests, CLI, notebook. The validation above
-uses synthetic laps. The real 2026 Monza qualifying run has not yet been reproduced in the
-development environment because its network could not reach the FastF1 live-timing server.
-Run the CLI command above on a machine with internet access.
+uses synthetic laps. The real 2026 Monza qualifying run has **not** been reproduced yet. In the
+development environment the F1 live-timing server answered `401 Unauthorized` for every season.
+FastF1 3.10 signs in to an F1 account through the `F1_USERNAME` / `F1_PASSWORD` environment
+variables. Set them locally (never commit them, see `.gitignore`) and run the CLI command above.
 
 ## Regulation sources
 

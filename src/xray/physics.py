@@ -23,10 +23,11 @@ from xray.constants import (
     LIMITS_2026,
     PRE_BRAKE_FLAG_S,
     RESAMPLE_DT_S,
+    SG_WINDOW_S,
     STATE_DEADBAND_KW,
     EraLimits,
 )
-from xray.signal import resample_lap, smooth_speed
+from xray.signal import resample_lap, sg_window_points, smooth_speed
 
 STATE_DEPLOY = "deploy"
 STATE_ICE_ONLY = "ice_only"
@@ -166,6 +167,11 @@ def compute_energy_xray(
         rs["v_kmh"].to_numpy(), dt, brake=rs["brake"].to_numpy(), adaptive=adaptive
     )
     ft = full_throttle_mask(rs["throttle"].to_numpy(), rs["brake"].to_numpy())
+    # Exclude telemetry artifacts, widened by half the filter window they contaminate.
+    bad = rs["implausible"].to_numpy(dtype=bool)
+    half = sg_window_points(SG_WINDOW_S, dt) // 2
+    bad_wide = np.convolve(bad.astype(int), np.ones(2 * half + 1, dtype=int), "same") > 0
+    ft &= ~bad_wide
     p_wheel = wheel_power_kw(v_ms, a, cfg.mass_kg, cfg.rho, cfg.cda_m2, cfg.crr)
     p_k = mguk_power_kw(p_wheel, cfg.eta_drive, cfg.p_ice_kw, ft, limits)
     assert_within_bounds(p_k, limits)
@@ -190,7 +196,15 @@ def compute_energy_xray(
             out[c] = rs[c].to_numpy()
     out.attrs.update(telemetry.attrs)
     out.attrs.update(
-        dt=dt, limits=limits, adaptive=adaptive, mc=None, raw_nyquist_hz=rs.attrs["raw_nyquist_hz"]
+        dt=dt,
+        limits=limits,
+        adaptive=adaptive,
+        mc=None,
+        raw_nyquist_hz=rs.attrs["raw_nyquist_hz"],
+        implausible_s=float(bad.sum() * dt),
+        implausible_dist_m=(
+            (float(out["dist"][bad].min()), float(out["dist"][bad].max())) if bad.any() else None
+        ),
     )
 
     if monte_carlo:

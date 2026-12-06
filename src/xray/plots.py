@@ -42,8 +42,10 @@ DRIVER_STYLES = ["-", "--", "-.", ":", "-", "--"]
 DPI = 200
 
 
-def _footer(fig: Figure, synthetic: bool = False) -> None:
+def _footer(fig: Figure, synthetic: bool = False, source: str = "") -> None:
     text = DISCLAIMER + "  All values are model estimates."
+    if source:
+        text = source + "  " + text
     if synthetic:
         text = "SYNTHETIC DATA (forward simulation, not a real lap).  " + text
     fig.text(0.5, 0.005, text, ha="center", va="bottom", fontsize=6.5, color="#555555", wrap=True)
@@ -134,7 +136,7 @@ def plot_lap_xray(df: pd.DataFrame, title: str = "", path: str | Path | None = N
 
     fig.suptitle(title or "Energy X-Ray (estimate)", fontsize=12)
     fig.tight_layout(rect=(0, 0.03, 1, 0.97))
-    _footer(fig, synthetic)
+    _footer(fig, synthetic, str(df.attrs.get("source", "")))
     _save(fig, path)
     return fig
 
@@ -152,7 +154,7 @@ def plot_track_map(df: pd.DataFrame, title: str = "", path: str | Path | None = 
     ax.grid(alpha=0.2)
     ax.set_title(title or "Estimated energy state along the lap")
     fig.tight_layout(rect=(0, 0.04, 1, 1))
-    _footer(fig, bool(df.attrs.get("synthetic", False)))
+    _footer(fig, bool(df.attrs.get("synthetic", False)), str(df.attrs.get("source", "")))
     _save(fig, path)
     return fig
 
@@ -191,9 +193,11 @@ def plot_driver_comparison(
     """MGU-K power vs distance for several drivers, plus a KPI table."""
     fig, (ax, axt) = plt.subplots(2, 1, figsize=(11, 7.5), gridspec_kw=dict(height_ratios=[2.2, 1]))
     synthetic = False
+    source = ""
     lim = LIMITS_2026
     for i, (drv, df) in enumerate(results.items()):
         synthetic |= bool(df.attrs.get("synthetic", False))
+        source = source or str(df.attrs.get("source", ""))
         lim = df.attrs.get("limits", lim)
         ax.plot(
             df["dist"],
@@ -231,7 +235,7 @@ def plot_driver_comparison(
     table.scale(1, 1.3)
     fig.suptitle(title or "Driver comparison (estimates)", fontsize=12)
     fig.tight_layout(rect=(0, 0.03, 1, 0.97))
-    _footer(fig, synthetic)
+    _footer(fig, synthetic, source)
     _save(fig, path)
     return fig
 

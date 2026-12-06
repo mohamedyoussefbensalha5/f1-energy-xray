@@ -84,6 +84,10 @@ CUT_MIN_SPEED_KMH = 250.0
 CUT_MERGE_M = 150.0
 """Battery cuts closer than this distance [m] are merged."""
 
+A_PLAUSIBLE_MAX_MS2 = 60.0
+"""Raw-sample speed changes faster than this [m/s^2] (~6 g, beyond peak F1 braking) are
+treated as telemetry artifacts (frozen channel followed by a jump) and excluded."""
+
 PRE_BRAKE_FLAG_S = 1.0
 """Full-throttle harvest within this time [s] before a brake onset is flagged as
 possibly over-estimated (filter blends it with braking deceleration)."""

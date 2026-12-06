@@ -94,3 +94,32 @@ def test_smooth_speed_adaptive():
         smooth_speed(v, dt, adaptive=True)
     with pytest.raises(ValueError):
         smooth_speed(v[:5], dt)
+
+
+def test_frozen_telemetry_is_flagged(tv01_lap):
+    """A frozen speed channel ending in an impossible jump is flagged (real-data artifact)."""
+    from xray.signal import implausible_mask
+
+    raw = tv01_lap.raw.copy()
+    assert not implausible_mask(raw).any()  # clean synthetic lap: nothing flagged
+    t = raw["Time"].dt.total_seconds()
+    frozen = (t > 23.5) & (t < 26.5)
+    raw.loc[frozen, "Speed"] = raw.loc[frozen, "Speed"].iloc[0]  # channel freezes, then jumps
+    m = implausible_mask(raw)
+    assert m[frozen.to_numpy()].all()
+    assert m.sum() < frozen.sum() + 4
+
+
+def test_frozen_segment_excluded_and_reported(tv01_lap, cfg):
+    from xray.checks import data_quality_notes
+    from xray.physics import compute_energy_xray
+
+    raw = tv01_lap.raw.copy()
+    t = raw["Time"].dt.total_seconds()
+    frozen = (t > 23.5) & (t < 26.5)
+    raw.loc[frozen, "Speed"] = raw.loc[frozen, "Speed"].iloc[0]
+    df = compute_energy_xray(raw, cfg, monte_carlo=False)
+    seg = df[(df["t"] > 23.7) & (df["t"] < 25.0)]  # full-throttle harvest, frozen speed
+    assert seg["p_elec_kw"].isna().all()
+    assert df.attrs["implausible_s"] > 2.5
+    assert any("implausible" in n for n in data_quality_notes(df))

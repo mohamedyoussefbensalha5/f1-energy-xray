@@ -137,6 +137,11 @@ def is_clean_air(session: Any, driver: str, lap: Any, gap_s: float = 1.0) -> boo
     return bool(np.min(gap_m[ok] / v[ok]) > gap_s)
 
 
+def _fastest_valid(session: Any, driver: str) -> Any:
+    laps = valid_laps(session.laps.pick_drivers(driver))
+    return laps.sort_values("LapTime").iloc[0] if len(laps) else None
+
+
 def select_lap(
     session: Any,
     driver: str,
@@ -222,12 +227,18 @@ def get_lap_telemetry(session: Any, driver: str, lap: str | int = "fastest") -> 
         tp = pos["SessionTime"].dt.total_seconds().to_numpy()
         for c in ("X", "Y"):
             out[c] = np.interp(tc, tp, pos[c].to_numpy(dtype=float)) / 10.0  # 1/10 m -> m
+    fastest = _fastest_valid(session, driver)
     out.attrs.update(
         driver=driver,
         lap_number=int(the_lap["LapNumber"]),
         lap_time_s=float(the_lap["LapTime"].total_seconds()),
+        fastest_lap_number=int(fastest["LapNumber"]) if fastest is not None else None,
+        fastest_lap_time_s=(
+            float(fastest["LapTime"].total_seconds()) if fastest is not None else None
+        ),
         clean_air=clean,
         team=str(the_lap.get("Team", "")),
         synthetic=False,
+        source="Telemetry: FastF1 (F1 live timing).",
     )
     return out

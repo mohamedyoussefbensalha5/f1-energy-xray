@@ -71,6 +71,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Shorter filter window near brake edges (EX-SIG-04).",
     )
     p.add_argument(
+        "--source",
+        choices=["auto", "fastf1", "tracinginsights"],
+        default="auto",
+        help="Telemetry source. 'auto' tries FastF1, then the TracingInsights archive.",
+    )
+    p.add_argument(
+        "--ti-root",
+        default="data/raw/tracinginsights",
+        help="Local clone root for TracingInsights data (git-ignored).",
+    )
+    p.add_argument(
         "--synthetic",
         action="store_true",
         help="Use simulated laps (offline demo / when FastF1 data is unavailable).",
@@ -78,28 +89,66 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _load_real_laps(args: argparse.Namespace) -> tuple[dict[str, pd.DataFrame], str]:
+def _pick_drivers(spec: str, ranked: list[str]) -> list[str]:
+    m = re.fullmatch(r"top(\d+)", spec.lower())
+    if m:
+        return ranked[: int(m.group(1))]
+    return [d.strip().upper() for d in spec.split(",") if d.strip()]
+
+
+def _load_fastf1_laps(
+    args: argparse.Namespace, use_fallback: bool = True
+) -> tuple[dict[str, pd.DataFrame], str]:
     from xray.data import get_lap_telemetry, load_session_with_fallback, rank_drivers
 
-    sessions = [args.session] + [s for s in args.fallback.split(",") if s and s != args.session]
+    sessions = [args.session]
+    if use_fallback:
+        sessions += [s for s in args.fallback.split(",") if s and s != args.session]
     ses, used = load_session_with_fallback(args.year, args.gp, sessions, args.cache)
     if used != args.session:
         print(f"!! Session {args.session} unavailable; using fallback session {used}.")
-    else:
-        print(f"Using session {used}.")
-    m = re.fullmatch(r"top(\d+)", args.drivers.lower())
-    drivers = (
-        rank_drivers(ses)[: int(m.group(1))]
-        if m
-        else [d.strip().upper() for d in args.drivers.split(",") if d.strip()]
-    )
     lap = args.lap if args.lap == "fastest" else int(args.lap)
     laps = {}
-    for d in drivers:
+    for d in _pick_drivers(args.drivers, rank_drivers(ses)):
         try:
             laps[d] = get_lap_telemetry(ses, d, lap)
         except Exception as exc:  # keep going with the other drivers
             print(f"!! Skipping {d}: {exc}")
+    return laps, f"{args.year} {args.gp} {used} (FastF1)"
+
+
+def _load_ti_laps(args: argparse.Namespace) -> tuple[dict[str, pd.DataFrame], str]:
+    from xray import tracinginsights as ti
+
+    event = ti.resolve_event_name(args.year, args.gp)
+    ses = ti.load_ti_session(args.year, event, args.session, root=args.ti_root)
+    lap = args.lap if args.lap == "fastest" else int(args.lap)
+    laps = {}
+    for d in _pick_drivers(args.drivers, ti.rank_drivers(ses)):
+        try:
+            laps[d] = ti.get_lap_telemetry(ses, d, lap)
+        except Exception as exc:
+            print(f"!! Skipping {d}: {exc}")
+    return laps, f"{ses.label} (TracingInsights archive)"
+
+
+def _load_real_laps(args: argparse.Namespace) -> tuple[dict[str, pd.DataFrame], str]:
+    from xray.data import SessionUnavailableError
+
+    if args.source == "fastf1":
+        laps, used = _load_fastf1_laps(args)
+    elif args.source == "tracinginsights":
+        laps, used = _load_ti_laps(args)
+    else:
+        try:
+            laps, used = _load_fastf1_laps(args, use_fallback=False)
+        except SessionUnavailableError as exc:
+            print(
+                f"!! FastF1 download failed ({str(exc).splitlines()[0]}); "
+                "trying the TracingInsights archive."
+            )
+            laps, used = _load_ti_laps(args)
+    print(f"Using data source: {used}")
     return laps, used
 
 
@@ -113,6 +162,21 @@ def _load_synthetic_laps(args: argparse.Namespace, cfg) -> tuple[dict[str, pd.Da
         for i, n in enumerate(names)
     }
     return laps, "synthetic"
+
+
+def describe_lap(attrs: dict) -> str:
+    """One-line description of which lap was analysed and why."""
+    if attrs.get("synthetic"):
+        return "synthetic lap"
+    text = f"lap {attrs.get('lap_number')} ({attrs.get('lap_time_s', float('nan')):.3f} s"
+    text += ", clean air)" if attrs.get("clean_air") else ", car within 1 s ahead)"
+    fl = attrs.get("fastest_lap_number")
+    if fl is not None and fl != attrs.get("lap_number"):
+        text += (
+            f", chosen for clean air instead of fastest lap {fl} "
+            f"({attrs.get('fastest_lap_time_s', float('nan')):.3f} s)"
+        )
+    return text
 
 
 def headline(kpi: LapKPIs, driver: str, context: str, synthetic: bool) -> str:
@@ -157,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 3
-        context = f"{args.year} {args.gp} {used}"
+        context = used.split(" (")[0]
         tag = f"{args.year}_{_slug(args.gp)}"
     if not laps:
         print("No lap could be analysed.", file=sys.stderr)
@@ -178,11 +242,8 @@ def main(argv: list[str] | None = None) -> int:
             out / f"energy_xray_{tag}_{drv}.csv", index=False, float_format="%.4f"
         )
         cuts = battery_cut_points(df)
-        print(
-            f"{drv}: analysed in {elapsed:.2f} s; battery cuts at "
-            f"{', '.join(f'{c:.0f} m' for c in cuts) or 'none'}"
-            + ("" if df.attrs.get("clean_air", True) else " (lap not in clean air)")
-        )
+        print(f"{drv}: {describe_lap(df.attrs)}; analysed in {elapsed:.2f} s")
+        print(f"     battery cuts at {', '.join(f'{c:.0f} m' for c in cuts) or 'none'}")
         from xray import plots
 
         plots.plot_lap_xray(

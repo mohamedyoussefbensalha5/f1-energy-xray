@@ -9,6 +9,7 @@ import pandas as pd
 from scipy.signal import freqz, savgol_coeffs, savgol_filter
 
 from xray.constants import (
+    A_PLAUSIBLE_MAX_MS2,
     KMH_TO_MS,
     RESAMPLE_DT_S,
     SG_ADAPTIVE_MARGIN_S,
@@ -40,6 +41,55 @@ def raw_nyquist_hz(time: pd.Series | np.ndarray) -> float:
     """Nyquist frequency [Hz] of irregularly sampled raw data (from the median step)."""
     t = np.unique(time_seconds(time))
     return 0.5 / float(np.median(np.diff(t)))
+
+
+def _clean_raw(raw: pd.DataFrame) -> pd.DataFrame:
+    df = raw.copy()
+    df["_t"] = time_seconds(df["Time"])
+    df = df.dropna(subset=["_t", "Speed"]).sort_values("_t", kind="stable")
+    return df.drop_duplicates(subset="_t", keep="first")
+
+
+def _implausible_sorted(t: np.ndarray, v_kmh: np.ndarray, a_max: float) -> np.ndarray:
+    v = v_kmh * KMH_TO_MS
+    rate = np.abs(np.diff(v)) / np.diff(t)
+    mask = np.zeros(t.size, dtype=bool)
+    for j in np.flatnonzero(rate > a_max):
+        mask[j : j + 2] = True
+        k = j
+        while k > 0 and v_kmh[k - 1] == v_kmh[j]:  # frozen run feeding the jump
+            k -= 1
+            mask[k] = True
+    return mask
+
+
+def implausible_mask(raw: pd.DataFrame, a_max: float = A_PLAUSIBLE_MAX_MS2) -> np.ndarray:
+    """Flag raw samples that are physically implausible telemetry artifacts.
+
+    A speed change between consecutive samples faster than ``a_max`` (about 6 g) cannot
+    come from the car; in FastF1 data it typically ends a *frozen* channel (speed,
+    throttle and brake stuck for a few seconds). Both samples of the jump and the run of
+    identical speed values before it are flagged.
+
+    Parameters
+    ----------
+    raw : pandas.DataFrame
+        FastF1-like telemetry with ``Time`` and ``Speed`` [km/h].
+    a_max : float
+        Plausibility limit [m/s^2].
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean mask aligned with the rows of ``raw``.
+    """
+    df = _clean_raw(raw)
+    flags = _implausible_sorted(
+        df["_t"].to_numpy(dtype=float), df["Speed"].to_numpy(dtype=float), a_max
+    )
+    by_time = pd.Series(flags, index=df["_t"].to_numpy())
+    t_all = pd.Series(time_seconds(raw["Time"]))
+    return t_all.map(by_time).fillna(False).to_numpy(dtype=bool)
 
 
 def _hold_indices(t_raw: np.ndarray, grid: np.ndarray, method: str) -> np.ndarray:
@@ -87,10 +137,7 @@ def resample_lap(
     if discrete_method not in ("nearest", "zoh"):
         raise ValueError("discrete_method must be 'nearest' or 'zoh'.")
 
-    df = raw.copy()
-    df["_t"] = time_seconds(df["Time"])
-    df = df.dropna(subset=["_t", "Speed"]).sort_values("_t", kind="stable")
-    df = df.drop_duplicates(subset="_t", keep="first")
+    df = _clean_raw(raw)
     if len(df) < 4:
         raise ValueError("Need at least 4 distinct samples to resample a lap.")
     t_raw = df["_t"].to_numpy(dtype=float)
@@ -108,10 +155,12 @@ def resample_lap(
     out["brake"] = (brake.astype(float) > 0.5).astype(np.int8)[idx]
     if "nGear" in df.columns:
         out["ngear"] = df["nGear"].to_numpy()[idx]
+    bad = _implausible_sorted(t_raw, df["Speed"].to_numpy(dtype=float), A_PLAUSIBLE_MAX_MS2)
+    out["implausible"] = np.interp(grid, t_raw, bad.astype(float)) > 0.0
     res = pd.DataFrame(out)
     res = res[
         ["t", "dist", "v_kmh", "throttle", "brake"]
-        + [c for c in ("ngear", "rpm", "x", "y") if c in res.columns]
+        + [c for c in ("ngear", "rpm", "x", "y", "implausible") if c in res.columns]
     ]
     res.attrs.update(raw.attrs)
     res.attrs["raw_nyquist_hz"] = raw_nyquist_hz(t_raw)

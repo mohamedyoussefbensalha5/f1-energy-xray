@@ -1,0 +1,46 @@
+# Vehicle and model assumptions for the 2014-2025 era (EX-DAT-06).
+# Lets older seasons run through the same pipeline. Same schema as vehicle_2026.yaml.
+era: "2014-2025"
+
+vehicle:
+  mass_kg:
+    value: 810.0
+    assumption: "800 kg minimum mass (2025 technical regulations) + ~10 kg light qualifying fuel."
+  rho:
+    value: 1.18
+    source: "Air density at standard conditions (~25 degC, 1013 hPa)."
+  cda_m2:
+    value: 1.05
+    assumption: "Low-downforce configuration with DRS open; no active aero before 2026."
+  crr:
+    value: 0.012
+    assumption: "Rolling resistance coefficient of a slick racing tyre; small effect on the result."
+  eta_drive:
+    value: 0.92
+    assumption: "Typical race gearbox + driveline efficiency."
+  p_ice_kw:
+    value: 560.0
+    assumption: "2014-2025 ICE output order of magnitude (~560 kW at 100 kg/h fuel flow)."
+
+monte_carlo:
+  n:
+    value: 300
+    assumption: "Number of Monte Carlo draws (EX-INC-01)."
+  seed:
+    value: 0
+    assumption: "Fixed seed for reproducibility (EX-INC-04)."
+  distribution:
+    value: "uniform"
+    assumption: "Each parameter drawn independently and uniformly within its range."
+  mass_kg_range:
+    value: [-8.0, 12.0]
+    assumption: "Fuel load and ballast uncertainty around nominal mass."
+  cda_rel_range:
+    value: [-0.15, 0.15]
+    assumption: "Relative CdA uncertainty, +/-15 %."
+  p_ice_kw_range:
+    value: [-30.0, 30.0]
+    assumption: "ICE power uncertainty, +/-30 kW."
+  eta_range:
+    value: [-0.03, 0.03]
+    assumption: "Driveline efficiency uncertainty, +/-0.03."

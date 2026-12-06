@@ -1,0 +1,47 @@
+# Vehicle and model assumptions for the 2026 era (EX-DAT-06).
+# Every entry carries either a `source` (published value) or an `assumption`
+# (engineering judgement). The loader rejects entries that have neither.
+era: "2026"
+
+vehicle:
+  mass_kg:
+    value: 778.0
+    assumption: "768 kg minimum mass (2026 technical regulations) + ~10 kg light qualifying fuel."
+  rho:
+    value: 1.18
+    source: "Air density at standard conditions (~25 degC, 1013 hPa)."
+  cda_m2:
+    value: 0.95
+    assumption: "Straight-line low-drag mode (active aero open). Dominant uncertainty; to be calibrated per circuit in Phase 2."
+  crr:
+    value: 0.012
+    assumption: "Rolling resistance coefficient of a slick racing tyre; small effect on the result."
+  eta_drive:
+    value: 0.92
+    assumption: "Typical race gearbox + driveline efficiency (crank/MGU-K to contact patch)."
+  p_ice_kw:
+    value: 400.0
+    assumption: "2026 ICE output order of magnitude (~400 kW with 100 kg/h sustainable-fuel flow)."
+
+monte_carlo:
+  n:
+    value: 300
+    assumption: "Number of Monte Carlo draws (EX-INC-01)."
+  seed:
+    value: 0
+    assumption: "Fixed seed for reproducibility (EX-INC-04)."
+  distribution:
+    value: "uniform"
+    assumption: "Each parameter drawn independently and uniformly within its range."
+  mass_kg_range:
+    value: [-8.0, 12.0]
+    assumption: "Fuel load and ballast uncertainty around nominal mass (EX-INC-02)."
+  cda_rel_range:
+    value: [-0.15, 0.15]
+    assumption: "Relative CdA uncertainty, +/-15 % (EX-INC-02)."
+  p_ice_kw_range:
+    value: [-25.0, 25.0]
+    assumption: "ICE power uncertainty, +/-25 kW (EX-INC-02)."
+  eta_range:
+    value: [-0.03, 0.03]
+    assumption: "Driveline efficiency uncertainty, +/-0.03 (EX-INC-02)."

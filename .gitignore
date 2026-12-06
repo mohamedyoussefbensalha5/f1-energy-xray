@@ -1,6 +1,7 @@
 # FastF1 raw data and cache must never be committed (EX-DAT-07)
 cache/
 data/raw/
+data/*.db
 *.ff1pkl
 *.sqlite
 
@@ -27,3 +28,8 @@ htmlcov/
 # Secrets (EX-NF-08)
 .env
 *.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/

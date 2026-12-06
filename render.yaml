@@ -1,0 +1,12 @@
+# Render blueprint: one Docker web service (API + web app).
+services:
+  - type: web
+    name: f1-energy-xray
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: XRAY_ADMIN_TOKEN   # set in the dashboard: visitors read, the operator runs analyses
+        sync: false
+      - key: XRAY_SEED_DEMO
+        value: "1"

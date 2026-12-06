@@ -238,6 +238,8 @@ class LapKPIs:
         Monte Carlo percentiles of deployed energy (NaN without Monte Carlo).
     harvested_ft_p10_mj, harvested_ft_p90_mj : float
         Monte Carlo percentiles of full-throttle harvest (NaN without Monte Carlo).
+    valid_data_pct : float
+        Share of the lap time with valid telemetry [%] (artifacts excluded).
     """
 
     deployed_mj: float
@@ -253,6 +255,7 @@ class LapKPIs:
     deployed_p90_mj: float = float("nan")
     harvested_ft_p10_mj: float = float("nan")
     harvested_ft_p90_mj: float = float("nan")
+    valid_data_pct: float = 100.0
 
     def to_dict(self) -> dict[str, float]:
         """Return the KPIs as a plain dict."""
@@ -309,8 +312,15 @@ def energy_summary(df: pd.DataFrame) -> LapKPIs:
         pct_harvest_ft=float(counts.get(STATE_HARVEST_FT, 0.0)),
         pct_brake_part=float(counts.get(STATE_BRAKE_PART, 0.0)),
         lap_time_s=lap_time,
+        valid_data_pct=_valid_pct(df, dt),
         **kw,
     )
+
+
+def _valid_pct(df: pd.DataFrame, dt: float) -> float:
+    span = float(df["t"].iloc[-1] - df["t"].iloc[0] + dt)
+    bad = float(df.attrs.get("implausible_s", 0.0))
+    return max(0.0, 100.0 * (1.0 - bad / span)) if span > 0 else 100.0
 
 
 def battery_cut_points(

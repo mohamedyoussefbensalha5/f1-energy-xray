@@ -51,6 +51,45 @@ CSV columns: `t` [s], `dist` [m], `v` [km/h], `a` [m/s²], `throttle` [%], `brak
 `p_elec_kw` (estimate with nominal parameters), `p_lo_kw` / `p_hi_kw` (Monte Carlo P10 / P90),
 `state`, `p_wheel_kw`.
 
+### Web application (API + dashboard)
+
+Same architecture as a production decision-support tool: a **FastAPI** backend
+(SQLAlchemy 2, Pydantic, SQLite in demo / any SQLAlchemy database via `DATABASE_URL`) and a
+**React 19 + Vite + TypeScript + Tailwind + Recharts** frontend.
+
+```
+Browser (React SPA) ──HTTP/JSON──▶ FastAPI ──▶ xray pipeline (physics, Monte Carlo, checks)
+     pages: Analyses · Analysis X-ray     │            │
+     Validation · Assumptions · Method    ▼            ▼
+                                     SQLite/PostgreSQL   FastF1 / TracingInsights (data/raw)
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health`, `GET /api/meta` | liveness; regulation limits, assumptions with provenance |
+| `POST /api/analyses` | queue an analysis (runs in the background; 202) |
+| `GET /api/analyses`, `GET /api/analyses/{id}` | history; status, live progress, KPIs, warnings, notes, headline |
+| `GET /api/analyses/{id}/laps/{driver}` | 10 Hz trace (distance, speed, power + band, state, pedals, X/Y) |
+| `DELETE /api/analyses/{id}` | delete a run |
+| `GET /api/validation` | re-runs the known-truth lap live and grades every criterion |
+| `POST /api/sensitivity` | tornado data at an operating point, with optional overrides |
+
+Interactive API documentation (Swagger) is served at `/docs`. If `XRAY_ADMIN_TOKEN` is set,
+writes need the `X-Admin-Token` header (operator); everyone else is a read-only visitor.
+
+Run it locally:
+
+```bash
+pip install -r requirements.txt && pip install -e .
+cd frontend && npm ci && npm run build && cd ..
+uvicorn app.asgi:app --app-dir backend --port 8000   # http://localhost:8000 (app) and /docs (API)
+```
+
+For frontend development, run `npm run dev` in `frontend/` (Vite proxies `/api` to port 8000).
+Deployment: `Dockerfile` (API + built app in one container) with the `render.yaml` blueprint, or
+the frontend alone on Vercel (`frontend/vercel.json`, `VITE_API_URL` pointing to the API).
+Tests: `pytest` (core + API) and `npm test` in `frontend/` (Vitest + Testing Library).
+
 ### Data sources
 
 1. **FastF1** ([theOehrly/Fast-F1](https://github.com/theOehrly/Fast-F1)) downloads the official
@@ -76,12 +115,19 @@ CSV columns: `t` [s], `dist` [m], `v` [km/h], `a` [m/s²], `throttle` [%], `brak
    Savitzky-Golay filter (1.5 s → 15 points, order 2). Its −3 dB cut-off, computed
    numerically, is **0.717 Hz**, below the ~1.8 Hz Nyquist frequency of ~3.7 Hz car data.
    An optional `adaptive` mode uses a 0.7 s window within ±0.5 s of brake edges.
-3. **Plausibility check**. FastF1 channels occasionally *freeze* (speed, throttle and brake
-   stuck for seconds) and then jump to the true value. A jump faster than 60 m/s² that ends a
-   frozen run of ≥ 0.5 s, or any jump faster than 100 m/s², is flagged. The flagged span,
-   widened by half the filter window, is excluded from the estimate and reported. Single
-   jittery sample pairs in genuine heavy braking are not flagged (regression test taken from
-   real Monza data).
+3. **Plausibility check**. FastF1 channels occasionally *freeze*: speed, throttle and brake
+   stay stuck for seconds, sometimes until the end of the lap, with the throttle reading an
+   out-of-range 104 %. Three rules flag such data:
+   - a throttle reading above 100 % flags the whole constant-speed run around it. On 2026 Monza
+     and Suzuka qualifying, 96 % of those readings lie inside frozen segments, and 18 of 22
+     Suzuka laps contain one;
+   - a jump faster than 60 m/s² that ends a frozen run of ≥ 0.5 s is flagged;
+   - any jump faster than 100 m/s² is flagged on its own.
+
+   Flagged spans, widened by half the filter window, are excluded and reported. Each lap gets a
+   *valid data* share: below 90 % it is reported as **incomplete** (not comparable) and is not
+   used for the draft headline. Single jittery sample pairs in genuine heavy braking are not
+   flagged (regression test taken from real Monza data).
 4. **Inverse model** (`xray.physics`):
 
    $$P_{wheel} = \left(m\,a + \tfrac12\,\rho\,C_dA\,v^2 + C_{rr}\,m\,g\right) v$$

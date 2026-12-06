@@ -31,6 +31,7 @@ from xray.pipeline import (
     analyse_laps,
     describe_lap,
     headline,
+    headline_driver,
     load_laps,
     load_synthetic_laps,
 )
@@ -200,9 +201,12 @@ def analysis_headline(a: Analysis) -> str | None:
         return None
     from xray.physics import LapKPIs
 
-    first = a.laps[0]
-    k = {key: (float("nan") if v is None else v) for key, v in first.kpis.items()}
-    return headline(LapKPIs(**k), first.driver, a.context or "", a.synthetic)
+    kpis = {
+        lap.driver: LapKPIs(**{k: (float("nan") if v is None else v) for k, v in lap.kpis.items()})
+        for lap in a.laps
+    }
+    drv = headline_driver(kpis)
+    return headline(kpis[drv], drv, a.context or "", a.synthetic)
 
 
 def run_sensitivity(

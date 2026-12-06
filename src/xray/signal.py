@@ -18,6 +18,7 @@ from xray.constants import (
     SG_ADAPTIVE_WINDOW_S,
     SG_POLYORDER,
     SG_WINDOW_S,
+    THROTTLE_VALID_MAX_PCT,
 )
 
 _CONTINUOUS = {
@@ -52,16 +53,40 @@ def _clean_raw(raw: pd.DataFrame) -> pd.DataFrame:
     return df.drop_duplicates(subset="_t", keep="first")
 
 
-def _implausible_sorted(t: np.ndarray, v_kmh: np.ndarray, a_max: float) -> np.ndarray:
+def _same_value_run(v: np.ndarray, i: int) -> tuple[int, int]:
+    """Bounds (inclusive) of the run of values identical to ``v[i]`` around index ``i``."""
+    lo, hi = i, i
+    while lo > 0 and v[lo - 1] == v[i]:
+        lo -= 1
+    while hi + 1 < v.size and v[hi + 1] == v[i]:
+        hi += 1
+    return lo, hi
+
+
+def _implausible_sorted(
+    t: np.ndarray, v_kmh: np.ndarray, a_max: float, throttle: np.ndarray | None = None
+) -> np.ndarray:
     v = v_kmh * KMH_TO_MS
     rate = np.abs(np.diff(v)) / np.diff(t)
     mask = np.zeros(t.size, dtype=bool)
+    # Rule 1: a jump that ends a frozen run, or an impossible jump on its own.
     for j in np.flatnonzero(rate > a_max):
         k = j
         while k > 0 and v_kmh[k - 1] == v_kmh[j]:  # run of identical values feeding the jump
             k -= 1
         if t[j] - t[k] >= FROZEN_MIN_S or rate[j] > A_IMPOSSIBLE_MS2:
             mask[k : j + 2] = True
+    # Rule 2: an out-of-range throttle reading marks a frozen channel, even without a jump
+    # (e.g. frozen until the end of the lap); the whole constant-speed run is excluded.
+    if throttle is not None:
+        for i in np.flatnonzero(throttle > THROTTLE_VALID_MAX_PCT):
+            if mask[i]:
+                continue
+            lo, hi = _same_value_run(v_kmh, i)
+            if t[hi] - t[lo] >= FROZEN_MIN_S:
+                mask[lo : hi + 1] = True
+            else:
+                mask[i] = True
     return mask
 
 
@@ -87,8 +112,9 @@ def implausible_mask(raw: pd.DataFrame, a_max: float = A_PLAUSIBLE_MAX_MS2) -> n
         Boolean mask aligned with the rows of ``raw``.
     """
     df = _clean_raw(raw)
+    thr = df["Throttle"].to_numpy(dtype=float) if "Throttle" in df.columns else None
     flags = _implausible_sorted(
-        df["_t"].to_numpy(dtype=float), df["Speed"].to_numpy(dtype=float), a_max
+        df["_t"].to_numpy(dtype=float), df["Speed"].to_numpy(dtype=float), a_max, thr
     )
     by_time = pd.Series(flags, index=df["_t"].to_numpy())
     t_all = pd.Series(time_seconds(raw["Time"]))
@@ -158,7 +184,12 @@ def resample_lap(
     out["brake"] = (brake.astype(float) > 0.5).astype(np.int8)[idx]
     if "nGear" in df.columns:
         out["ngear"] = df["nGear"].to_numpy()[idx]
-    bad = _implausible_sorted(t_raw, df["Speed"].to_numpy(dtype=float), A_PLAUSIBLE_MAX_MS2)
+    bad = _implausible_sorted(
+        t_raw,
+        df["Speed"].to_numpy(dtype=float),
+        A_PLAUSIBLE_MAX_MS2,
+        df["Throttle"].to_numpy(dtype=float),
+    )
     out["implausible"] = np.interp(grid, t_raw, bad.astype(float)) > 0.0
     res = pd.DataFrame(out)
     res = res[

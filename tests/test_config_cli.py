@@ -59,3 +59,14 @@ def test_cli_synthetic_end_to_end(tmp_path, capsys):
 
 def test_cli_bad_config(tmp_path, capsys):
     assert cli.main(["--synthetic", "--config", str(tmp_path / "x.yaml")]) == 2
+
+
+def test_headline_skips_incomplete_laps():
+    from xray.physics import LapKPIs
+    from xray.pipeline import headline_driver
+
+    def k(pct):
+        return LapKPIs(1, 0, 0, 0, 0, 0, 0, 80, valid_data_pct=pct)
+
+    assert headline_driver({"ANT": k(68.0), "RUS": k(96.0)}) == "RUS"
+    assert headline_driver({"ANT": k(68.0)}) == "ANT"

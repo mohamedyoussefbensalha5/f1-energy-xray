@@ -92,6 +92,14 @@ A_IMPOSSIBLE_MS2 = 100.0
 """A raw-sample speed change faster than this [m/s^2] (~10 g) is an artifact on its own.
 Between the two limits, single jittery sample pairs in heavy braking are left alone."""
 
+THROTTLE_VALID_MAX_PCT = 100.0
+"""Throttle readings above this [%] are invalid. In FastF1 data they mark frozen channels:
+on 2026 Monza and Suzuka qualifying 96 % of such samples lie inside frozen segments."""
+
+MIN_VALID_DATA_PCT = 90.0
+"""Below this share of valid telemetry [% of lap time] a lap estimate is reported as
+incomplete and not comparable with other laps."""
+
 FROZEN_MIN_S = 0.5
 """Minimum duration [s] of identical speed values before a jump to call it frozen."""
 

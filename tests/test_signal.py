@@ -136,3 +136,48 @@ def test_hard_braking_jitter_not_flagged():
     assert not implausible_mask(raw).any()
     raw.loc[4, "Speed"] = 299.0 + 120.0  # a single 10+ g spike is impossible on its own
     assert implausible_mask(raw).any()
+
+
+def test_frozen_until_lap_end_with_invalid_throttle_is_flagged(tv01_lap):
+    """Real Suzuka 2026 Q artifact (ANT): channels freeze at 189 km/h, throttle 104 %, brake on,
+    until the end of the lap: there is no final jump, but throttle > 100 % is invalid."""
+    from xray.signal import implausible_mask
+
+    raw = tv01_lap.raw.copy()
+    t = raw["Time"].dt.total_seconds()
+    frozen = t > 18.0
+    raw.loc[frozen, "Speed"] = raw.loc[frozen, "Speed"].iloc[0]
+    raw.loc[frozen, "Throttle"] = 104.0
+    m = implausible_mask(raw)
+    assert m[frozen.to_numpy()].all()
+    assert not m[(t < 17.5).to_numpy()].any()
+
+
+def test_throttle_above_100_with_moving_speed_flags_only_that_sample():
+    from xray.signal import implausible_mask
+
+    t = [0.0, 0.25, 0.5, 0.75, 1.0]
+    raw = pd.DataFrame(
+        {
+            "Time": pd.to_timedelta(t, unit="s"),
+            "Speed": [200.0, 202, 204, 206, 208],
+            "Throttle": [100.0, 100, 104, 100, 100],
+        }
+    )
+    assert list(implausible_mask(raw)) == [False, False, True, False, False]
+
+
+def test_incomplete_lap_is_reported(tv01_lap, cfg):
+    from xray.checks import data_quality_notes
+    from xray.physics import compute_energy_xray, energy_summary
+
+    raw = tv01_lap.raw.copy()
+    t = raw["Time"].dt.total_seconds()
+    frozen = t > 18.0  # ~40 % of the 29.5 s lap
+    raw.loc[frozen, "Speed"] = raw.loc[frozen, "Speed"].iloc[0]
+    raw.loc[frozen, "Throttle"] = 104.0
+    df = compute_energy_xray(raw, cfg, monte_carlo=False)
+    assert 55 < energy_summary(df).valid_data_pct < 65
+    assert data_quality_notes(df)[0].startswith("INCOMPLETE LAP")
+    clean = compute_energy_xray(tv01_lap.raw, cfg, monte_carlo=False)
+    assert energy_summary(clean).valid_data_pct == 100.0

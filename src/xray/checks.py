@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pandas as pd
 
-from xray.constants import A_PLAUSIBLE_MAX_MS2, LIMITS_2026, PRE_BRAKE_FLAG_S, EraLimits
+from xray.constants import (
+    A_PLAUSIBLE_MAX_MS2,
+    LIMITS_2026,
+    MIN_VALID_DATA_PCT,
+    PRE_BRAKE_FLAG_S,
+    EraLimits,
+)
 from xray.physics import BoundsViolationError, assert_within_bounds, energy_summary
 
 
@@ -64,12 +70,19 @@ def data_quality_notes(result: pd.DataFrame) -> list[str]:
     """
     kpi = energy_summary(result)
     notes: list[str] = []
+    if kpi.valid_data_pct < MIN_VALID_DATA_PCT:
+        notes.append(
+            f"INCOMPLETE LAP: only {kpi.valid_data_pct:.0f} % of the lap has valid telemetry "
+            f"(minimum {MIN_VALID_DATA_PCT:.0f} %). Energy totals are not comparable with other "
+            "laps; prefer another lap of this driver."
+        )
     bad_s = float(result.attrs.get("implausible_s", 0.0))
     if bad_s > 0.0:
         d0, d1 = result.attrs.get("implausible_dist_m") or (float("nan"), float("nan"))
         notes.append(
             f"{bad_s:.1f} s of telemetry around {d0:.0f}-{d1:.0f} m flagged as implausible "
-            f"(frozen channel or speed jump above {A_PLAUSIBLE_MAX_MS2:.0f} m/s^2) and excluded "
+            f"(frozen channel: throttle reading above 100 % or speed jump above "
+            f"{A_PLAUSIBLE_MAX_MS2:.0f} m/s^2) and excluded "
             "from the estimate; lap distance after it may be offset."
         )
     if kpi.harvested_ft_pre_brake_mj > 0.0:

@@ -273,6 +273,16 @@ def describe_lap(attrs: dict) -> str:
     return text
 
 
+def headline_driver(analyses: dict[str, LapKPIs]) -> str:
+    """First-ranked driver whose lap has enough valid telemetry (else the first one)."""
+    from xray.constants import MIN_VALID_DATA_PCT
+
+    for drv, k in analyses.items():
+        if k.valid_data_pct >= MIN_VALID_DATA_PCT:
+            return drv
+    return next(iter(analyses))
+
+
 def headline(kpi: LapKPIs, driver: str, context: str, synthetic: bool) -> str:
     """Draft a social-media headline that states the estimate with its range."""
     rng = (

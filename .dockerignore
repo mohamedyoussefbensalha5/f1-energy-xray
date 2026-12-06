@@ -1,0 +1,12 @@
+.venv
+**/node_modules
+frontend/dist
+cache
+data
+outputs
+docs
+.git
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.coverage

@@ -27,6 +27,7 @@ from xray.pipeline import (  # noqa: E402
     analyse_laps,
     describe_lap,
     headline,
+    headline_driver,
     load_laps,
     load_synthetic_laps,
 )
@@ -175,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  [{drv}] note: {n}")
     if not any_warning:
         print("  No regulation inconsistency detected.")
-    first = next(iter(kpis))
+    first = headline_driver(kpis)
     print("\nDraft headline:\n  " + headline(kpis[first], first, context, loaded.synthetic))
     print(f"\nOutputs written to {out.resolve()}\n{DISCLAIMER}")
     return 0

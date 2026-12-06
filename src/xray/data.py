@@ -69,8 +69,11 @@ def load_session(year: int, gp: str | int, session: str, cache_dir: str | Path =
         ses.load(laps=True, telemetry=True, weather=False, messages=True)
         laps = ses.laps
     except Exception as exc:  # FastF1 raises many different error types
+        hint = ""
+        if type(exc).__name__ == "DataNotLoadedError":
+            hint = " (timing/telemetry download failed: no network access or not yet published)"
         raise SessionUnavailableError(
-            f"Could not load {year} {gp} {session}: {type(exc).__name__}: {exc}"
+            f"Could not load {year} {gp} {session}{hint}: {type(exc).__name__}"
         ) from exc
     if laps is None or len(laps) == 0:
         raise SessionUnavailableError(

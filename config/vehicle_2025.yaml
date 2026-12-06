@@ -10,8 +10,8 @@ vehicle:
     value: 1.18
     source: "Air density at standard conditions (~25 degC, 1013 hPa)."
   cda_m2:
-    value: 1.05
-    assumption: "Low-downforce configuration with DRS open; no active aero before 2026."
+    value: 1.10
+    assumption: "Low-downforce configuration with DRS open; no active aero before 2026 (value of the Part 1 prototype notebook)."
   crr:
     value: 0.012
     assumption: "Rolling resistance coefficient of a slick racing tyre; small effect on the result."
@@ -19,8 +19,8 @@ vehicle:
     value: 0.92
     assumption: "Typical race gearbox + driveline efficiency."
   p_ice_kw:
-    value: 560.0
-    assumption: "2014-2025 ICE output order of magnitude (~560 kW at 100 kg/h fuel flow)."
+    value: 570.0
+    assumption: "2014-2025 ICE output order of magnitude (~570 kW at 100 kg/h fuel flow; value of the Part 1 prototype notebook)."
 
 monte_carlo:
   n:

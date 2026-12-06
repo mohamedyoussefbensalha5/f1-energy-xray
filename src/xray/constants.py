@@ -85,8 +85,15 @@ CUT_MERGE_M = 150.0
 """Battery cuts closer than this distance [m] are merged."""
 
 A_PLAUSIBLE_MAX_MS2 = 60.0
-"""Raw-sample speed changes faster than this [m/s^2] (~6 g, beyond peak F1 braking) are
-treated as telemetry artifacts (frozen channel followed by a jump) and excluded."""
+"""A raw-sample speed change faster than this [m/s^2] (~6 g) that ends a frozen run of at
+least ``FROZEN_MIN_S`` is a telemetry artifact (frozen channel followed by a jump)."""
+
+A_IMPOSSIBLE_MS2 = 100.0
+"""A raw-sample speed change faster than this [m/s^2] (~10 g) is an artifact on its own.
+Between the two limits, single jittery sample pairs in heavy braking are left alone."""
+
+FROZEN_MIN_S = 0.5
+"""Minimum duration [s] of identical speed values before a jump to call it frozen."""
 
 PRE_BRAKE_FLAG_S = 1.0
 """Full-throttle harvest within this time [s] before a brake onset is flagged as

@@ -123,3 +123,16 @@ def test_frozen_segment_excluded_and_reported(tv01_lap, cfg):
     assert seg["p_elec_kw"].isna().all()
     assert df.attrs["implausible_s"] > 2.5
     assert any("implausible" in n for n in data_quality_notes(df))
+
+
+def test_hard_braking_jitter_not_flagged():
+    """Real Monza T1 braking (ANT, 2026 Q): one jittery sample pair reads -62 m/s^2 but
+    nothing is frozen, so it must not be flagged."""
+    from xray.signal import implausible_mask
+
+    t = [8.60, 8.68, 8.80, 8.88, 9.04, 9.08, 9.24, 9.50, 9.56, 9.74, 9.88]
+    v = [320.0, 317.13, 313.0, 308.22, 299.0, 292.23, 266.0, 208.09, 195.0, 178.6, 166.0]
+    raw = pd.DataFrame({"Time": pd.to_timedelta(t, unit="s"), "Speed": v})
+    assert not implausible_mask(raw).any()
+    raw.loc[4, "Speed"] = 299.0 + 120.0  # a single 10+ g spike is impossible on its own
+    assert implausible_mask(raw).any()

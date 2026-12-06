@@ -9,7 +9,9 @@ import pandas as pd
 from scipy.signal import freqz, savgol_coeffs, savgol_filter
 
 from xray.constants import (
+    A_IMPOSSIBLE_MS2,
     A_PLAUSIBLE_MAX_MS2,
+    FROZEN_MIN_S,
     KMH_TO_MS,
     RESAMPLE_DT_S,
     SG_ADAPTIVE_MARGIN_S,
@@ -55,21 +57,22 @@ def _implausible_sorted(t: np.ndarray, v_kmh: np.ndarray, a_max: float) -> np.nd
     rate = np.abs(np.diff(v)) / np.diff(t)
     mask = np.zeros(t.size, dtype=bool)
     for j in np.flatnonzero(rate > a_max):
-        mask[j : j + 2] = True
         k = j
-        while k > 0 and v_kmh[k - 1] == v_kmh[j]:  # frozen run feeding the jump
+        while k > 0 and v_kmh[k - 1] == v_kmh[j]:  # run of identical values feeding the jump
             k -= 1
-            mask[k] = True
+        if t[j] - t[k] >= FROZEN_MIN_S or rate[j] > A_IMPOSSIBLE_MS2:
+            mask[k : j + 2] = True
     return mask
 
 
 def implausible_mask(raw: pd.DataFrame, a_max: float = A_PLAUSIBLE_MAX_MS2) -> np.ndarray:
     """Flag raw samples that are physically implausible telemetry artifacts.
 
-    A speed change between consecutive samples faster than ``a_max`` (about 6 g) cannot
-    come from the car; in FastF1 data it typically ends a *frozen* channel (speed,
-    throttle and brake stuck for a few seconds). Both samples of the jump and the run of
-    identical speed values before it are flagged.
+    In FastF1 data a channel sometimes *freezes* (speed, throttle and brake stuck for a few
+    seconds) and then jumps to the true value. A jump faster than ``a_max`` (about 6 g)
+    that ends a run of identical speed values lasting at least ``FROZEN_MIN_S`` is
+    flagged, together with that run. A jump faster than ``A_IMPOSSIBLE_MS2`` (about 10 g)
+    is flagged on its own. Single jittery sample pairs in heavy braking are not flagged.
 
     Parameters
     ----------

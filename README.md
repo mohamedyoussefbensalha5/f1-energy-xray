@@ -4,17 +4,15 @@
 > are trademarks of Formula One Licensing B.V.*
 
 **F1 Energy X-Ray estimates the hidden 2026 Formula 1 hybrid energy strategy from public
-telemetry only.** It uses FastF1 speed, throttle and brake traces and an inverse
-(backward-facing) longitudinal model. From these it reconstructs, point by point, how much
-power the MGU-K is probably deploying or harvesting at full throttle. It then classifies every
-metre of the lap (deploy / ICE only / harvest at full throttle / braking or part throttle) and
-reports lap energy KPIs. Every result is an **estimate with an uncertainty band**: a Monte Carlo
-over mass, CdA, ICE power and driveline efficiency.
+telemetry only.** It applies an inverse (backward-facing) longitudinal model to the speed,
+throttle and brake traces published through FastF1. From these it reconstructs, point by point,
+how much power the MGU-K is probably deploying or harvesting while the driver is at full
+throttle. It then classifies every metre of the lap (deploy / ICE only / harvest at full
+throttle / braking or part throttle) and reports lap energy KPIs. Every number is an
+**estimate with an uncertainty band**: a Monte Carlo over mass, CdA, ICE power and driveline
+efficiency.
 
-![Track map coloured by estimated energy state (synthetic example lap)](outputs/examples/map_synthetic_SYA.png)
-
-*The example figures in `outputs/examples/` come from the built-in **synthetic** lap (forward
-simulation), not from a real car. See [Status](#status).*
+![Track map of Piastri's 2026 Italian GP qualifying lap, coloured by estimated energy state](outputs/examples/map_2026_monza_PIA.png)
 
 ## Quick start
 
@@ -25,7 +23,7 @@ simulation), not from a real car. See [Status](#status).*
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt && pip install -e .
 
-# Real data (downloads into ./cache, which is git-ignored)
+# Real data (FastF1 first, then the TracingInsights archive; raw files stay git-ignored)
 python -m xray.cli --year 2026 --gp Monza --session Q --drivers top4
 
 # Offline demo with simulated laps (always labelled SYNTHETIC)
@@ -35,29 +33,56 @@ pytest --cov            # tests + coverage
 ruff check .            # lint
 ```
 
-The CLI writes `outputs/energy_xray_<year>_<gp>_<driver>.csv`, the lap X-ray, track map,
-driver comparison and tornado PNGs (200 dpi). It prints a KPI table, regulation warnings,
-data-quality notes and a draft headline that quotes the uncertainty range. If the requested
-session cannot be loaded, it tries `--fallback` sessions (default `FP3,FP2,FP1`) and prints
-which one it used. Older seasons (`--year 2025` and earlier) use the 2014-2025 limits and
+The CLI writes `outputs/energy_xray_<year>_<gp>_<driver>.csv`, a lap X-ray and a track map per
+driver, a driver comparison and a tornado chart (PNG, 200 dpi). It prints:
+
+- which data source, session and lap it used, including when a clean-air lap was preferred
+  over the fastest lap;
+- the KPI table;
+- regulation warnings and data-quality notes;
+- a draft headline that quotes the uncertainty range.
+
+`--source fastf1|tracinginsights|auto` selects the data source (`auto` tries FastF1 first).
+With `--source fastf1`, unavailable sessions fall back along `--fallback` (default
+`FP3,FP2,FP1`). Older seasons (`--year 2025` and earlier) use the 2014-2025 limits and
 `config/vehicle_2025.yaml`.
 
 CSV columns: `t` [s], `dist` [m], `v` [km/h], `a` [m/s²], `throttle` [%], `brake` [0/1],
 `p_elec_kw` (estimate with nominal parameters), `p_lo_kw` / `p_hi_kw` (Monte Carlo P10 / P90),
 `state`, `p_wheel_kw`.
 
+### Data sources
+
+1. **FastF1** ([theOehrly/Fast-F1](https://github.com/theOehrly/Fast-F1)) downloads the official
+   F1 live-timing data. Since FastF1 3.9 the live-timing server may require an F1 account: set
+   `F1_USERNAME` / `F1_PASSWORD` in your environment (never commit them).
+2. **TracingInsights archive** ([TracingInsights/2026](https://github.com/TracingInsights/2026),
+   dataset licence Apache-2.0) holds per-lap telemetry generated from the same live-timing data
+   with FastF1. It is the backup source named in the study of existing work.
+   `xray.tracinginsights` fetches only the requested session with a sparse Git clone into
+   `data/raw/` (git-ignored) and applies the same lap filters. Figures credit the source in
+   their footer. Its telemetry is FastF1's merged car + position data (~7 Hz, where position
+   samples carry interpolated speed); X/Y are converted from 1/10 m to metres.
+
 ## Method
 
-1. **Data** (`xray.data`). Load the fastest *valid* lap per driver. Deleted laps, in/out laps,
-   laps without a time and laps under yellow / SC / VSC / red are excluded. A clean-air lap
-   (no car within 1 s ahead) is preferred when it is within 0.5 % of the fastest lap.
+1. **Data** (`xray.data`, `xray.tracinginsights`). Take the fastest *valid* lap per driver.
+   Deleted laps, in/out laps, laps without a time, FastF1-generated laps and laps under
+   yellow / SC / VSC / red are excluded. A clean-air lap (no car within 1 s ahead) is preferred
+   when it is within 0.5 % of the fastest lap, and the CLI says when it does so.
 2. **Signal** (`xray.signal`). Drop duplicate timestamps and resample to a uniform 10 Hz grid.
    Continuous channels are interpolated linearly. Brake and gear use nearest-neighbour (or
    zero-order hold), never linear interpolation. Speed is smoothed and differentiated with a
    Savitzky-Golay filter (1.5 s → 15 points, order 2). Its −3 dB cut-off, computed
-   numerically, is **0.717 Hz**, below the ~1.8 Hz Nyquist frequency of ~3.7 Hz raw data.
+   numerically, is **0.717 Hz**, below the ~1.8 Hz Nyquist frequency of ~3.7 Hz car data.
    An optional `adaptive` mode uses a 0.7 s window within ±0.5 s of brake edges.
-3. **Inverse model** (`xray.physics`):
+3. **Plausibility check**. FastF1 channels occasionally *freeze* (speed, throttle and brake
+   stuck for seconds) and then jump to the true value. A jump faster than 60 m/s² that ends a
+   frozen run of ≥ 0.5 s, or any jump faster than 100 m/s², is flagged. The flagged span,
+   widened by half the filter window, is excluded from the estimate and reported. Single
+   jittery sample pairs in genuine heavy braking are not flagged (regression test taken from
+   real Monza data).
+4. **Inverse model** (`xray.physics`):
 
    $$P_{wheel} = \left(m\,a + \tfrac12\,\rho\,C_dA\,v^2 + C_{rr}\,m\,g\right) v$$
 
@@ -65,18 +90,20 @@ CSV columns: `t` [s], `dist` [m], `v` [km/h], `a` [m/s²], `throttle` [%], `brak
 
    $$P_K \leftarrow \operatorname{clip}(P_K,\,-250,\,+350)\ \text{kW}$$
 
-   The lower bound is the 2026 full-throttle harvest ("super clipping") cap of 250 kW, not the
-   350 kW deploy limit. States: `deploy` (P_K > +30 kW), `ice_only` (|P_K| ≤ 30 kW),
-   `harvest_ft` (P_K < −30 kW), `brake_part` (not at full throttle, so P_K is unobservable).
-4. **KPIs**. Deployed energy is Σ max(P_K, 0)·dt and full-throttle harvest is Σ max(−P_K, 0)·dt
+   The lower bound is the 2026 full-throttle harvest ("super clipping") cap of 250 kW. The Part
+   1 prototype used −350 kW; this is the correction planned in the feasibility study (§4.4).
+   States: `deploy` (P_K > +30 kW), `ice_only` (|P_K| ≤ 30 kW), `harvest_ft` (P_K < −30 kW),
+   `brake_part` (not at full throttle, so P_K is unobservable).
+5. **KPIs**. Deployed energy is Σ max(P_K, 0)·dt and full-throttle harvest is Σ max(−P_K, 0)·dt
    (MJ). The KPIs also give the share of lap time per state, and **battery cut points**:
    deploy → ICE-only/harvest transitions above 250 km/h, merged when < 150 m apart.
-5. **Uncertainty** (`xray.uncertainty`). A vectorised Monte Carlo (300 draws, seed 0) draws
+6. **Uncertainty** (`xray.uncertainty`). A vectorised Monte Carlo (300 draws, seed 0) draws
    uniformly over the ranges below. It gives P10/P50/P90 per point and for deployed energy.
    A one-at-a-time sensitivity at 300 km/h and 2 m/s² feeds the tornado chart.
-6. **Checks** (`xray.checks`). Warn when deployed − full-throttle harvest > 4 MJ (ΔSoC). The
+7. **Checks** (`xray.checks`). Warn when deployed − full-throttle harvest > 4 MJ (ΔSoC). The
    warning is worded as a *possible* inconsistency, because braking harvest is not observed.
    Also warn when full-throttle harvest > 9 MJ, or if any power escapes the bounds (a bug).
+   Data-quality notes report flagged telemetry and harvest that sits just before braking.
 
 ## Assumptions (`config/vehicle_2026.yaml`)
 
@@ -90,11 +117,48 @@ without one.
 | CdA | 0.95 m² | ±15 % | straight-line low-drag mode (assumption, calibrated in Phase 2) |
 | Crr | 0.012 | (fixed) | assumption, small effect |
 | Driveline η | 0.92 | ±0.03 | typical race gearbox efficiency |
-| P_ICE | 400 kW | ±25 kW | 2026 order of magnitude |
+| P_ICE | 400 kW | ±25 kW | 2026 order of magnitude (350–400 kW depending on efficiency) |
 | Monte Carlo | n = 300, seed = 0 | uniform, independent | |
 
-Model constants (thresholds, filter settings) and all regulation numbers live in
-`src/xray/constants.py`.
+Model constants (thresholds, filter settings, plausibility limits) and all regulation numbers
+live in `src/xray/constants.py`.
+
+## Results: 2026 Italian Grand Prix qualifying (estimates)
+
+Top 4 by best valid lap, source: TracingInsights archive. All values are estimates from public
+data with a generic car model; they are not team data.
+
+| Driver | Lap analysed | Deployed [MJ] | 80 % range [MJ] | FT harvest [MJ] | Deploy / ICE only / FT harvest / not observed [% of lap] |
+|---|---|---|---|---|---|
+| GAS | 17, 81.786 s (car < 1 s ahead) | 5.73 | 4.16–7.79 | 1.11 | 42 / 14 / 13 / 31 |
+| RUS | 16, 81.846 s (car < 1 s ahead) | 6.42 | 4.68–8.56 | 1.26 | 46 / 11 / 13 / 29 |
+| ANT | 15, 82.093 s (clean air; fastest lap 10, 81.882 s, had a car ahead) | 4.42 | 3.32–6.34 | 1.87 | 32 / 22 / 19 / 27 |
+| PIA | 15, 81.966 s (clean air) | 5.03 | 3.70–7.09 | 1.28 | 33 / 22 / 14 / 31 |
+
+![Driver comparison, 2026 Italian GP qualifying](outputs/examples/comparison_2026_monza.png)
+
+What the run shows:
+
+- **Deployment profile.** All four cars deploy hardest out of the chicanes and Lesmos. Deployment
+  then tapers along each straight, with battery cuts before the braking zones (for example near
+  690 m, 1450 m and 3450–3760 m). Short full-throttle harvesting follows before each braking
+  point. This matches the "clipping" described in public 2026 analyses.
+- **Regulation checks.** GAS and RUS trigger the *possible inconsistency* warning: estimated
+  deployment minus observed full-throttle harvest is 4.6 and 5.2 MJ, above the 4 MJ SoC
+  swing. That is still consistent if ≥ 0.6 / 1.2 MJ was harvested under braking, which the
+  data cannot show.
+- **Slipstream bias (interpretation).** Those two laps are also the only ones run with a car
+  within 1 s ahead, and they reach 341–342 km/h against 331–332 km/h for the clean-air laps.
+  A tow lowers the real drag below the model's CdA, so part of the extra speed is attributed
+  to the battery. The clean-air laps (ANT, PIA) are the more trustworthy estimates.
+- **Data quality.** On GAS's lap the speed, throttle and brake channels are frozen for ~4 s
+  (1814–2242 m, the Roggia approach), then speed "drops" 308 → 118 km/h in 0.18 s. The span
+  is excluded and reported; GAS's distances after it are offset by ~80 m.
+- **Comparison point.** For 2019 qualifying, Bopaiah & Samuel (2020) estimated ≈ 4 MJ of
+  deployment. These 2026 estimates (4.4–6.4 MJ) are higher, as expected with 350 kW instead of
+  120 kW, but the 80 % ranges are wide. CdA calibration (Phase 2) is what narrows them.
+
+![Lap X-ray, Piastri, 2026 Italian GP qualifying](outputs/examples/xray_2026_monza_PIA.png)
 
 ## Validation results
 
@@ -102,8 +166,8 @@ The tests use a forward simulator (`xray.synthetic`, wrapped by `tests/conftest.
 integrates m·dv/dt = (P_ICE + P_K)·η/v − drag − rolling at 100 Hz over a scripted profile:
 corner → 2 s ICE only → **12 s at +350 kW** → 6 s ICE only → **3 s at −120 kW** → braking at
 3.5 g. It then samples the result like FastF1: ~3.7 Hz with ±25 % timing jitter, speed rounded
-to 1 km/h, and one duplicated timestamp. Results from `pytest` (44 tests, all passing, coverage
-**93 %** of `src/xray` excluding `data.py` and `plots.py`):
+to 1 km/h, and one duplicated timestamp. Results from `pytest` (52 tests, all passing, coverage
+**87 %** of `src/xray` excluding `data.py` and `plots.py`):
 
 | Test | Spec | Truth | Estimate | Criterion |
 |---|---|---|---|---|
@@ -119,10 +183,13 @@ to 1 km/h, and one duplicated timestamp. Results from `pytest` (44 tests, all pa
 | Battery cut point | EX-MOD-05 | 1268 m | **1321 m** (filter lag ≈ 0.5 s) | one cut, < 100 m ✅ |
 | Cuts 100 m apart | EX-MOD-05 | — | merged into one | ✅ |
 | Sensitivity order | EX-INC-05 | — | CdA ±52.9 > P_ICE ±25.0 > η +16.9/−15.8 > mass −1.5/+2.3 kW | ✅ |
-| Run time, one lap with 300 MC draws | EX-NF-01 | — | ~0.01 s | < 10 s ✅ |
+| Run time, one lap with 300 MC draws | EX-NF-01 | — | ~0.01 s (real Monza lap: 0.02 s) | < 10 s ✅ |
+| Frozen channel / jitter | — | — | frozen span excluded; real T1 braking not flagged | ✅ |
+| Lap filters (FastF1 and archive) | EX-DAT-04/05 | — | out/deleted/yellow laps excluded; clean-air preference | ✅ |
 | **Known limitation**: harvest before braking | — | 0.36 MJ | **0.48 MJ** (+32 %) | bias pinned and reported ✅ |
 
-![Lap X-ray of the synthetic lap](outputs/examples/xray_synthetic_SYA.png)
+These match the prototype results in the feasibility study (Table 5: 350 kW, 4.20 MJ,
+0.48 vs 0.36 MJ).
 
 ## Limitations
 
@@ -130,46 +197,51 @@ to 1 km/h, and one duplicated timestamp. Results from `pytest` (44 tests, all pa
   the deceleration in an unknown ratio, so P_K is NaN there. Harvest KPIs only cover full
   throttle, and the ΔSoC check is a *plausibility* check, not proof.
 - **CdA dominates the uncertainty.** ±15 % CdA moves P_K by about ±53 kW at 300 km/h, twice
-  the effect of ±25 kW of ICE power. The deploy/ICE split is only as good as the CdA
-  assumption. Phase 2 adds per-circuit calibration.
+  the effect of ±25 kW of ICE power. Slipstream lowers the real CdA further. The deploy/ICE
+  split is only as good as the CdA assumption; Phase 2 adds per-circuit calibration.
 - **Filter blending at pedal edges.** The 1.5 s Savitzky-Golay window mixes neighbouring
   phases. Full-throttle harvest just before braking is **over-estimated** (0.48 vs 0.36 MJ on
-  the synthetic lap). The pipeline reports this as a data-quality note with the affected
-  energy. It is deliberately not "corrected". The same blending causes a short spurious dip
-  right after a corner exit (throttle-on edge), and delays detected battery cuts by ~0.5 s.
+  the synthetic lap). On the real Monza laps 43–60 % of the full-throttle harvest sits in that
+  zone; the pipeline reports it rather than "correcting" it. The same blending delays detected
+  battery cuts by ~0.5 s.
 - **Clipping biases the band at the limits.** When the car really is at +350 kW, noise above
   the limit is clipped, so the P90 sits on the limit and the estimate is slightly low.
-- **~4 Hz public data.** FastF1 car data is ~3.7–4 Hz with integer km/h speed. Anything faster
-  than ~0.7 Hz cannot be resolved.
-- **Generic car, not team data.** One mass/CdA/ICE/η set is used for all cars. Differences
-  between drivers mix strategy with car differences. Results are estimates of a method, not
-  measurements, and say nothing about whether a team's choice was right or wrong.
-- Wind, gradient, slipstream (partly handled by the clean-air preference), tyre state and
-  fuel burn are not modelled.
+- **~4 Hz public data, occasional artifacts.** Car data is ~3.7 Hz with integer km/h speed, and
+  channels sometimes freeze. Anything faster than ~0.7 Hz cannot be resolved. Frozen spans are
+  excluded, and the lap distance after them may be offset.
+- **Generic car, not team data.** One mass/CdA/ICE/η set is used for all cars, so differences
+  between drivers mix strategy with car and aero differences. Results describe what can be
+  estimated without privileged access; they say nothing about whether a team's choice was right
+  or wrong.
+- Wind, gradient, tyre state and fuel burn are not modelled. Active aero is represented only by
+  the straight-line CdA.
 
-## Status
+## References
 
-Phase 1 (this repository state): core pipeline, tests, CLI, notebook. The validation above
-uses synthetic laps. The real 2026 Monza qualifying run has **not** been reproduced yet. In the
-development environment the F1 live-timing server answered `401 Unauthorized` for every season.
-FastF1 3.10 signs in to an F1 account through the `F1_USERNAME` / `F1_PASSWORD` environment
-variables. Set them locally (never commit them, see `.gitignore`) and run the CLI command above.
+Regulation values (2026 era, defined once in `src/xray/constants.py`): MGU-K 350 kW,
+full-throttle harvest ≤ 250 kW, ΔSoC 4 MJ, ≈ 8.5–9 MJ recoverable per lap, minimum mass 768 kg.
+2014–2025 era: MGU-K 120 kW, 2 MJ MGU-K → ES per lap, ΔSoC 4 MJ, 800 kg. These are as
+summarised in table 2 of the feasibility study (`docs/`), from:
 
-## Regulation sources
+1. FIA – 2026 Formula 1 Power Unit Technical Regulations, fia.com
+2. Formula1.com – "2026 Regulations explained: all you need to know about F1's new power units"
+3. Honda Global – "2026 Formula 1 Regulations Overview", January 2026
+4. Mercedes-AMG F1 – "Facts and stats: power unit regulation changes"
+5. ESPN – "2026 F1 rules: what's new" (ΔSoC 4 MJ, 8–9 MJ recovery)
+6. The Race – "Super clipping: how it works and why it's controversial", February 2026 (250 kW cap)
+7. Red Bull Racing – "Bull's guide to the F1 2026 regulations" (minimum mass 768 kg)
+8. SAE 2026-01-0268 – "Predicting the impact of FIA 2026 power unit regulations on the performance of Formula 1 car"
+9. Bopaiah K., Samuel S. – "Strategy for optimizing an F1 car's performance based on FIA regulations", SAE 2020-01-0545
+10. Dixon G., Steffen T., Stobart R. – "Unified backwards facing and forwards facing simulation of a HEV", SAE 2015-01-1215
+11. FastF1 – github.com/theOehrly/Fast-F1; TracingInsights – github.com/TracingInsights/2026 (Apache-2.0)
 
-- FIA 2026 Formula 1 Technical Regulations, power unit section: MGU-K 350 kW, 4 MJ maximum
-  state-of-charge swing per lap, ~8.5–9 MJ recoverable per lap, 250 kW full-throttle harvest,
-  768 kg minimum mass. Values as summarised in table 2 of the project feasibility study
-  (`docs/Etude_de_faisabilite_F1_Energy_XRay.pdf`).
-- FIA 2025 Formula 1 Technical Regulations, for the 2014–2025 era set: MGU-K 120 kW, 2 MJ
-  MGU-K → ES per lap, 4 MJ SoC swing, 800 kg minimum mass.
-- Telemetry: [FastF1](https://github.com/theOehrly/Fast-F1) (public live-timing data).
-
-Regulation numbers are defined once, in `src/xray/constants.py`.
+Project documents (French): feasibility study, study of existing work, explanatory sheet and the
+Part 1 prototype notebook, all in `docs/`.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Raw FastF1 data and the cache are never committed.
+Code: MIT, see [LICENSE](LICENSE). Raw FastF1 / TracingInsights data and caches are never
+committed (`cache/`, `data/raw/` are git-ignored); only derived results are.
 
 ## Disclaimer
 

@@ -1,0 +1,29 @@
+# FastF1 raw data and cache must never be committed (EX-DAT-07)
+cache/
+data/raw/
+*.ff1pkl
+*.sqlite
+
+# Generated outputs (only curated examples are versioned)
+outputs/*
+!outputs/examples/
+!outputs/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# Secrets (EX-NF-08)
+.env
+*.env

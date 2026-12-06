@@ -151,15 +151,19 @@ def load_config(path: str | Path | None = None, year: int = FIRST_YEAR_2026_ERA)
 
     notes: dict[str, str] = {}
     veh, mc = raw["vehicle"], raw["monte_carlo"]
-    vals = {k: float(_entry(veh, k, notes))
-            for k in ("mass_kg", "rho", "cda_m2", "crr", "eta_drive", "p_ice_kw")}
+    vals = {
+        k: float(_entry(veh, k, notes))
+        for k in ("mass_kg", "rho", "cda_m2", "crr", "eta_drive", "p_ice_kw")
+    }
     mc_n = int(_entry(mc, "n", notes))
     seed = int(_entry(mc, "seed", notes))
     dist = _entry(mc, "distribution", notes)
     if dist != "uniform":
         raise ConfigError(f"Only 'uniform' Monte Carlo distribution is supported, got {dist!r}.")
-    ranges = {k: _range(_entry(mc, k, notes), k)
-              for k in ("mass_kg_range", "cda_rel_range", "p_ice_kw_range", "eta_range")}
+    ranges = {
+        k: _range(_entry(mc, k, notes), k)
+        for k in ("mass_kg_range", "cda_rel_range", "p_ice_kw_range", "eta_range")
+    }
 
     for k in ("mass_kg", "rho", "cda_m2", "p_ice_kw"):
         if vals[k] <= 0:
@@ -175,5 +179,6 @@ def load_config(path: str | Path | None = None, year: int = FIRST_YEAR_2026_ERA)
     if mc_n < 1:
         raise ConfigError("monte_carlo.n must be >= 1.")
 
-    return VehicleConfig(era=str(raw.get("era", "")), mc_n=mc_n, seed=seed, notes=notes,
-                         **vals, **ranges)
+    return VehicleConfig(
+        era=str(raw.get("era", "")), mc_n=mc_n, seed=seed, notes=notes, **vals, **ranges
+    )

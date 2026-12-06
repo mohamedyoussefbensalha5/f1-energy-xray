@@ -1,0 +1,96 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from xray.constants import RESAMPLE_DT_S, SG_POLYORDER, SG_WINDOW_S
+from xray.signal import (
+    brake_edge_mask,
+    raw_nyquist_hz,
+    resample_lap,
+    sg_cutoff_hz,
+    sg_window_points,
+    smooth_speed,
+    time_seconds,
+)
+
+
+def test_window_points_odd():
+    assert sg_window_points(SG_WINDOW_S, RESAMPLE_DT_S) == 15
+    assert sg_window_points(1.4, 0.1) == 15  # 14 -> forced odd
+    assert sg_window_points(0.1, 0.1, polyorder=2) == 3
+
+
+def test_sg_cutoff_ex_sig_03(tv01_lap):
+    """EX-SIG-03: 0.6 < f_c < 0.85 Hz and below the raw-data Nyquist frequency."""
+    w = sg_window_points(SG_WINDOW_S, RESAMPLE_DT_S)
+    fc = sg_cutoff_hz(w, SG_POLYORDER, 1.0 / RESAMPLE_DT_S)
+    assert 0.6 < fc < 0.85
+    assert abs(fc - 0.72) < 0.01
+    assert fc < raw_nyquist_hz(tv01_lap.raw["Time"])
+
+
+def test_resample_uniform_grid_and_dedup(tv01_lap):
+    raw = tv01_lap.raw
+    assert raw["Time"].duplicated().any()  # factory emulates a repeated timestamp
+    rs = resample_lap(raw)
+    assert np.allclose(np.diff(rs["t"]), RESAMPLE_DT_S)
+    assert rs["dist"].is_monotonic_increasing
+    assert {"x", "y", "ngear", "rpm"} <= set(rs.columns)
+
+
+def test_brake_resampling_binary_ex_sig_05(tv01_lap):
+    """EX-SIG-05: resampled brake contains only 0/1, for both methods."""
+    for method in ("nearest", "zoh"):
+        rs = resample_lap(tv01_lap.raw, discrete_method=method)
+        assert set(np.unique(rs["brake"])) <= {0, 1}
+        assert rs["brake"].max() == 1
+
+
+def test_resample_errors():
+    with pytest.raises(KeyError):
+        resample_lap(pd.DataFrame({"Time": [0, 1]}))
+    df = pd.DataFrame(
+        {
+            "Time": [0.0, 1.0],
+            "Distance": [0, 1],
+            "Speed": [1, 1],
+            "Throttle": [0, 0],
+            "Brake": [0, 0],
+        }
+    )
+    with pytest.raises(ValueError):
+        resample_lap(df)
+    with pytest.raises(ValueError):
+        resample_lap(df, discrete_method="linear")
+
+
+def test_time_seconds_numeric_and_timedelta():
+    assert np.allclose(time_seconds(pd.to_timedelta([0, 0.5], unit="s")), [0, 0.5])
+    assert np.allclose(time_seconds(np.array([1.0, 2.0])), [1, 2])
+
+
+def test_smooth_speed_derivative_exact_on_parabola():
+    dt = 0.1
+    t = np.arange(0, 10, dt)
+    v_ms = 50 + 3 * t + 0.1 * t**2
+    v, a = smooth_speed(v_ms * 3.6, dt)
+    assert np.allclose(v, v_ms)
+    assert np.allclose(a, 3 + 0.2 * t)
+
+
+def test_smooth_speed_adaptive():
+    dt = 0.1
+    v = np.r_[np.linspace(300, 320, 50), np.linspace(320, 120, 30)]
+    brake = np.r_[np.zeros(50), np.ones(30)]
+    _, a_fixed = smooth_speed(v, dt)
+    _, a_adapt = smooth_speed(v, dt, brake=brake, adaptive=True)
+    mask = brake_edge_mask(brake, dt)
+    assert mask.sum() > 0 and not np.allclose(a_fixed[mask], a_adapt[mask])
+    assert np.allclose(a_fixed[~mask], a_adapt[~mask])
+    # Just before the brake edge the short window tracks the true (small) accel better.
+    true_pre = (20 / 3.6) / (49 * dt)
+    assert abs(a_adapt[47] - true_pre) < abs(a_fixed[47] - true_pre)
+    with pytest.raises(ValueError):
+        smooth_speed(v, dt, adaptive=True)
+    with pytest.raises(ValueError):
+        smooth_speed(v[:5], dt)

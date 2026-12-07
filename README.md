@@ -16,7 +16,8 @@ efficiency.
 
 ## Quick start
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/mohamedyoussefbensalha5/f1-energy-xray/blob/main/notebooks/01_energy_xray.ipynb)
+**Analysis notebook** (figures): [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/mohamedyoussefbensalha5/f1-energy-xray/blob/main/notebooks/01_energy_xray.ipynb)  
+**Full web application** (FastAPI + React, started inside Colab, ≈3 min): [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/mohamedyoussefbensalha5/f1-energy-xray/blob/main/notebooks/02_web_app.ipynb)
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
